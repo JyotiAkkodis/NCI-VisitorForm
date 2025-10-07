@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Visitor Registration</title>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/signature_pad"></script>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 700px; margin: auto; padding: 20px; }
+    h2 { text-align: center; }
+    form label { display: block; margin-top: 10px; }
+    input, textarea { width: 100%; padding: 8px; margin-top: 4px; border: 1px solid #ccc; border-radius: 5px; }
+    canvas { border: 1px solid #000; margin-top: 5px; }
+    button { margin-top: 15px; padding: 10px 20px; border: none; border-radius: 5px; background: #007BFF; color: white; cursor: pointer; }
+    button:hover { background: #0056b3; }
+    #exportYearly { background: green; }
+    #clearSig { background: red; }
+    .error { color: red; font-size: 0.9em; display: none; }
+  </style>
+</head>
+<body>
+  <h2>Visitor Registration Form</h2>
+  <form id="visitorForm">
+    <label>Visitor First Name: <input type="text" id="visitorFirst" required></label>
+    <label>Visitor Last Name: <input type="text" id="visitorLast" required></label>
+ 
+    <label>Address 1: <input type="text" id="address1" required></label>
+    <label>Company: <input type="text" id="company"></label>
+    
+    <!-- Contact number only numbers -->
+    <label>Contact Number: 
+      <input type="tel" id="contact" required>
+      <span id="contactError" class="error">Only digits are allowed.</span>
+    </label>
+    
+    <label>Date: 
+      <input type="date" id="date" required>
+    </label>
+
+    <label>Time: 
+      <input type="time" id="time" required>
+      <span id="timeError" class="error">Time cannot be in the past.</span>
+    </label>
+
+    <label>City: <input type="text" id="city" required></label>
+    <label>Country: <input type="text" id="country" required></label>
+    <label>To whom to meet: <input type="text" id="toWhomToMeet" required></label>
+    <label>Reason: <input type="text" id="reason" required></label>
+    <label>Notes: <textarea id="notes"></textarea></label>
+
+    <p>Signature:</p>
+    <canvas id="signature" width="400" height="150"></canvas><br>
+    <button type="button" id="clearSig">Clear Signature</button><br>
+
+    <button type="submit">Submit</button>
+  </form>
+
+  <button id="exportYearly">Export Data</button>
+
+  <script>
+    let monthlyData = JSON.parse(localStorage.getItem("visitorData")) || {};
+
+    const form = document.getElementById("visitorForm");
+    const canvas = document.getElementById("signature");
+    const signaturePad = new SignaturePad(canvas);
+
+    const dateInput = document.getElementById("date");
+    const timeInput = document.getElementById("time");
+    const contactInput = document.getElementById("contact");
+    const contactError = document.getElementById("contactError");
+    const timeError = document.getElementById("timeError");
+
+    // Set minimum selectable date = today
+    const today = new Date().toISOString().split("T")[0];
+    dateInput.setAttribute("min", today);
+
+    document.getElementById("clearSig").addEventListener("click", () => signaturePad.clear());
+
+    // Live validation for contact number
+    contactInput.addEventListener("input", () => {
+      if (/^[0-9]*$/.test(contactInput.value)) {
+        contactError.style.display = "none";
+        contactInput.setCustomValidity("");
+      } else {
+        contactError.style.display = "inline";
+        contactInput.setCustomValidity("Only digits are allowed");
+      }
+    });
+
+    // Live validation for time
+    function validateTime() {
+      const selectedDate = dateInput.value;
+      const selectedTime = timeInput.value;
+      const now = new Date();
+      const todayStr = now.toISOString().split("T")[0];
+
+      if (selectedDate === todayStr && selectedTime) {
+        const currentTime = now.toTimeString().slice(0,5); // HH:mm
+        if (selectedTime < currentTime) {
+          timeError.style.display = "inline";
+          timeInput.setCustomValidity("Time cannot be in the past");
+          return;
+        }
+      }
+      timeError.style.display = "none";
+      timeInput.setCustomValidity("");
+    }
+
+    dateInput.addEventListener("change", validateTime);
+    timeInput.addEventListener("input", validateTime);
+
+    // Handle form submission
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      validateTime(); // re-check on submit
+
+      if (!form.checkValidity()) {
+        form.reportValidity();
+        return;
+      }
+
+      const selectedDate = dateInput.value;
+      const selectedTime = timeInput.value;
+      const monthKey = selectedDate.slice(0, 7); // YYYY-MM
+
+      const row = {
+        "Street Address 1": document.getElementById("address1").value,
+        "Company": document.getElementById("company").value,
+        "Contact": contactInput.value,
+        "Date": selectedDate,
+        "Time": selectedTime,
+        "City": document.getElementById("city").value,
+        "Country": document.getElementById("country").value,
+        "To whom to meet": document.getElementById("toWhomToMeet").value,
+        "Visitor Name": document.getElementById("visitorFirst").value + " " + document.getElementById("visitorLast").value,
+        "Reason": document.getElementById("reason").value,
+        "Notes": document.getElementById("notes").value,
+        "Signature": signaturePad.isEmpty() ? "No Signature" : signaturePad.toDataURL()
+      };
+
+      if (!monthlyData[monthKey]) {
+        monthlyData[monthKey] = [];
+      }
+      monthlyData[monthKey].push(row);
+
+      localStorage.setItem("visitorData", JSON.stringify(monthlyData));
+
+      alert("Visitor Registered Successfully!");
+      form.reset();
+      signaturePad.clear();
+
+      //saveMonthlyExcel(monthKey);
+    });
+
+    // Save monthly Excel
+    function saveMonthlyExcel(monthKey) {
+      const ws = XLSX.utils.json_to_sheet(monthlyData[monthKey]);
+      const wb = XLSX.utils.book_new();
+
+      const [year, month] = monthKey.split("-");
+      const monthName = new Date(year, month - 1).toLocaleString("default", { month: "short" });
+      XLSX.utils.book_append_sheet(wb, ws, `${monthName}-${year}`);
+
+      XLSX.writeFile(wb, `Visitors_${monthKey}.xlsx`);
+    }
+
+    // Export all months into yearly Excel
+    document.getElementById("exportYearly").addEventListener("click", () => {
+      const wb = XLSX.utils.book_new();
+
+      Object.keys(monthlyData).forEach(monthKey => {
+        const ws = XLSX.utils.json_to_sheet(monthlyData[monthKey]);
+        const [year, month] = monthKey.split("-");
+        const monthName = new Date(year, month - 1).toLocaleString("default", { month: "short" });
+        XLSX.utils.book_append_sheet(wb, ws, `${monthName}-${year}`);
+      });
+
+      XLSX.writeFile(wb, `Visitors_${new Date().getFullYear()}.xlsx`);
+    });
+  </script>
+</body>
+</html>
